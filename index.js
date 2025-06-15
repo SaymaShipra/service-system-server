@@ -54,6 +54,52 @@ async function run() {
       const result = await servicesCollection.findOne(query);
       res.send(result);
     });
+    // delete
+    app.delete("/services/:id", async (req, res) => {
+      const id = req.params.id;
+      const query = { _id: new ObjectId(id) };
+      const result = await servicesCollection.deleteOne(query);
+      res.send(result);
+    });
+
+    //
+    app.get("/myServices", async (req, res) => {
+      const userEmail = req.query.userEmail; // match this with frontend query param
+      const query = userEmail ? { userEmail } : {};
+      const services = await servicesCollection.find(query).toArray();
+      res.send(services);
+    });
+
+    const reviewsCollection = client.db("serviceSystem").collection("reviews");
+    // POST a review
+    app.post("/reviews", async (req, res) => {
+      const review = req.body;
+      const result = await reviewsCollection.insertOne(review);
+      res.send(result);
+    });
+
+    // GET reviews for a specific service
+    app.get("/reviews/:serviceId", async (req, res) => {
+      const serviceId = req.params.serviceId;
+      const query = { serviceId };
+      const reviews = await reviewsCollection.find(query).toArray();
+      res.send(reviews);
+    });
+    //
+    app.put("/services/:id", async (req, res) => {
+      const id = req.params.id;
+      const updatedService = req.body;
+
+      const filter = { _id: new ObjectId(id) };
+      const updateDoc = {
+        $set: {
+          ...updatedService,
+        },
+      };
+
+      const result = await servicesCollection.updateOne(filter, updateDoc);
+      res.send(result);
+    });
 
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
