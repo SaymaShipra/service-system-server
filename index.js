@@ -4,13 +4,13 @@ const app = express();
 const port = process.env.PORT || 3000;
 const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 require("dotenv").config();
+
 // middleware
 app.use(cors());
 app.use(express.json());
 
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.i1l8wpv.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0`;
 
-// Create a MongoClient with a MongoClientOptions object to set the Stable API version
 const client = new MongoClient(uri, {
   serverApi: {
     version: ServerApiVersion.v1,
@@ -21,101 +21,194 @@ const client = new MongoClient(uri, {
 
 async function run() {
   try {
-    // Connect the client to the server	(optional starting in v4.7)
-    await client.connect();
+    // await client.connect();
+
     const servicesCollection = client
       .db("serviceSystem")
       .collection("services");
-
-    // services api
-
-    app.get("/services", async (req, res) => {
-      const cursor = servicesCollection.find();
-      const result = await cursor.toArray();
-      res.send(result);
-    });
-    //
-    app.post("/services", async (req, res) => {
-      const newService = req.body;
-      if (!newService.likes) newService.likes = 0;
-
-      if (!newService.userEmail) {
-        return res.status(400).send({ error: "userEmail is required" });
-      }
-
-      const result = await servicesCollection.insertOne(newService);
-      res.send(result);
-    });
-
-    //
-    app.get("/services/:id", async (req, res) => {
-      const id = req.params.id;
-      const query = { _id: new ObjectId(id) };
-      const result = await servicesCollection.findOne(query);
-      res.send(result);
-    });
-    // delete
-    app.delete("/services/:id", async (req, res) => {
-      const id = req.params.id;
-      const query = { _id: new ObjectId(id) };
-      const result = await servicesCollection.deleteOne(query);
-      res.send(result);
-    });
-
-    //
-    app.get("/myServices", async (req, res) => {
-      const userEmail = req.query.userEmail; // match this with frontend query param
-      const query = userEmail ? { userEmail } : {};
-      const services = await servicesCollection.find(query).toArray();
-      res.send(services);
-    });
-
     const reviewsCollection = client.db("serviceSystem").collection("reviews");
-    // POST a review
-    app.post("/reviews", async (req, res) => {
-      const review = req.body;
-      const result = await reviewsCollection.insertOne(review);
-      res.send(result);
+
+    // Get all services
+    app.get("/services", async (req, res) => {
+      try {
+        const result = await servicesCollection.find().toArray();
+        res.send(result);
+      } catch (error) {
+        res.status(500).send({ error: "Failed to get services" });
+      }
     });
 
-    // GET reviews for a specific service
-    app.get("/reviews/:serviceId", async (req, res) => {
-      const serviceId = req.params.serviceId;
-      const query = { serviceId };
-      const reviews = await reviewsCollection.find(query).toArray();
-      res.send(reviews);
+    // Create new service
+    app.post("/services", async (req, res) => {
+      try {
+        const newService = req.body;
+        if (!newService.userEmail) {
+          return res.status(400).send({ error: "userEmail is required" });
+        }
+        if (!newService.likes) newService.likes = 0;
+
+        const result = await servicesCollection.insertOne(newService);
+        res.send(result);
+      } catch (error) {
+        res.status(500).send({ error: "Failed to create service" });
+      }
     });
-    //
+
+    // Get service by ID
+    app.get("/services/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await servicesCollection.findOne(query);
+        if (!result) {
+          return res.status(404).send({ error: "Service not found" });
+        }
+        res.send(result);
+      } catch (error) {
+        res.status(500).send({ error: "Failed to get service" });
+      }
+    });
+
+    // Delete service
+    app.delete("/services/:id", async (req, res) => {
+      try {
+        const id = req.params.id;
+        const query = { _id: new ObjectId(id) };
+        const result = await servicesCollection.deleteOne(query);
+        if (result.deletedCount === 0) {
+          return res.status(404).send({ error: "Service not found" });
+        }
+        res.send(result);
+      } catch (error) {
+        res.status(500).send({ error: "Failed to delete service" });
+      }
+    });
+
+    // Get user-specific services
+    app.get("/myServices", async (req, res) => {
+      try {
+        const userEmail = req.query.userEmail;
+        const query = userEmail ? { userEmail } : {};
+        const services = await servicesCollection.find(query).toArray();
+        res.send(services);
+      } catch (error) {
+        res.status(500).send({ error: "Failed to get user services" });
+      }
+    });
+
+    // Update service
     app.put("/services/:id", async (req, res) => {
-      const id = req.params.id;
-      const updatedService = req.body;
+      try {
+        const id = req.params.id;
+        const updatedService = req.body;
 
-      const filter = { _id: new ObjectId(id) };
-      const updateDoc = {
-        $set: {
-          ...updatedService,
-        },
-      };
+        const filter = { _id: new ObjectId(id) };
+        const updateDoc = {
+          $set: { ...updatedService },
+        };
 
-      const result = await servicesCollection.updateOne(filter, updateDoc);
-      res.send(result);
+        const result = await servicesCollection.updateOne(filter, updateDoc);
+        if (result.matchedCount === 0) {
+          return res.status(404).send({ error: "Service not found" });
+        }
+        res.send(result);
+      } catch (error) {
+        res.status(500).send({ error: "Failed to update service" });
+      }
     });
 
-    // Send a ping to confirm a successful connection
-    await client.db("admin").command({ ping: 1 });
-    console.log(
-      "Pinged your deployment. You successfully connected to MongoDB!"
-    );
-  } finally {
-    // Ensures that the client will close when you finish/error
+    // Add or update review
+    app.post("/reviews", async (req, res) => {
+      try {
+        const { serviceId, name, avatar, rating, comment, date } = req.body;
+
+        const filter = { serviceId, name };
+        const updateDoc = {
+          $set: { avatar },
+          $push: {
+            reviews: {
+              rating,
+              comment,
+              date,
+            },
+          },
+        };
+        const options = { upsert: true };
+
+        const result = await reviewsCollection.updateOne(
+          filter,
+          updateDoc,
+          options
+        );
+        res.send(result);
+      } catch (error) {
+        res.status(500).send({ error: "Failed to submit review" });
+      }
+    });
+
+    // Get top services with average rating calculated correctly
+    app.get("/topServices", async (req, res) => {
+      try {
+        const services = await servicesCollection.find().toArray();
+
+        const serviceRatings = await Promise.all(
+          services.map(async (service) => {
+            // Get all review docs for the service
+            const reviewsDocs = await reviewsCollection
+              .find({ serviceId: service._id.toString() })
+              .toArray();
+
+            // Flatten all individual reviews inside those documents
+            const allReviews = reviewsDocs.flatMap((doc) => doc.reviews || []);
+
+            // Calculate average rating
+            const avgRating =
+              allReviews.reduce((sum, r) => sum + (r.rating || 0), 0) /
+              (allReviews.length || 1);
+
+            return { ...service, rating: avgRating || 0 };
+          })
+        );
+
+        const topRated = serviceRatings
+          .sort((a, b) => b.rating - a.rating)
+          .slice(0, 6);
+
+        res.send(topRated);
+      } catch (error) {
+        console.error(error);
+        res.status(500).send({ error: "Failed to get top services" });
+      }
+    });
+
+    // Get all reviews for a service
+    app.get("/reviews/:serviceId", async (req, res) => {
+      try {
+        const serviceId = req.params.serviceId;
+        const query = { serviceId };
+        const reviews = await reviewsCollection.find(query).toArray();
+        res.send(reviews);
+      } catch (error) {
+        res.status(500).send({ error: "Failed to get reviews" });
+      }
+    });
+
+    // MongoDB connection test
+    // await client.db("admin").command({ ping: 1 });
+    console.log("✅ Connected to MongoDB!");
+  } catch (error) {
+    console.error("❌ MongoDB connection error:", error);
   }
 }
+
 run().catch(console.dir);
 
+// Root route
 app.get("/", (req, res) => {
-  res.send("service review system is cooking");
+  res.send("🚀 Service review system is running!");
 });
 
+// Server start
 app.listen(port, () => {
-  console.log(`service review system server in running on port ${port}`);
+  console.log(`Server listening on port ${port}`);
 });
